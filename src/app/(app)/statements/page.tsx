@@ -5,6 +5,7 @@ import { listStatements } from "@/lib/data/statements";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { DeleteStatementButton } from "@/components/statements/delete-statement-button";
 import { formatCurrency } from "@/lib/money";
 import { Upload } from "lucide-react";
 
@@ -53,30 +54,32 @@ export default async function StatementsPage() {
       ) : (
         <div className="grid gap-3">
           {statements.map((s) => (
-            <Link key={s.id} href={s.status === "NEEDS_REVIEW" ? `/statements/${s.id}/review` : `/statements/${s.id}`}>
-              <Card className="transition-colors hover:bg-muted/40">
-                <CardContent className="flex flex-wrap items-center gap-4 py-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-medium">
-                        {s.bankNameRaw ?? s.account?.bankName ?? "Unknown bank"}
-                      </p>
-                      <Badge variant={STATUS_VARIANT[s.status]}>{STATUS_LABEL[s.status]}</Badge>
-                      {s.duplicateOfStatementId ? <Badge variant="outline">Possible duplicate</Badge> : null}
-                    </div>
-                    <p className="text-sm text-muted-foreground">
-                      {s.statementDate ? new Date(s.statementDate).toLocaleDateString("en-LK", { year: "numeric", month: "long" }) : "Date unknown"}
-                      {" · "}
-                      {s._count.transactions} transactions · {s._count.installmentPlans} installments
+            <Card key={s.id} className="transition-colors hover:bg-muted/40">
+              <CardContent className="flex flex-wrap items-center gap-4 py-4">
+                <Link
+                  href={s.status === "NEEDS_REVIEW" ? `/statements/${s.id}/review` : `/statements/${s.id}`}
+                  className="min-w-0 flex-1"
+                >
+                  <div className="flex items-center gap-2">
+                    <p className="font-medium">
+                      {s.bankNameRaw ?? s.account?.bankName ?? "Unknown bank"}
                     </p>
+                    <Badge variant={STATUS_VARIANT[s.status]}>{STATUS_LABEL[s.status]}</Badge>
+                    {s.duplicateOfStatementId ? <Badge variant="outline">Possible duplicate</Badge> : null}
                   </div>
-                  <div className="text-right">
-                    <p className="text-sm text-muted-foreground">Closing balance</p>
-                    <p className="font-semibold">{formatCurrency(s.closingBalance, s.currency)}</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
+                  <p className="text-sm text-muted-foreground">
+                    {s.statementDate ? new Date(s.statementDate).toLocaleDateString("en-LK", { year: "numeric", month: "long" }) : "Date unknown"}
+                    {" · "}
+                    {s._count.transactions} transactions · {s._count.installmentPlans} installments
+                  </p>
+                </Link>
+                <div className="text-right">
+                  <p className="text-sm text-muted-foreground">Closing balance</p>
+                  <p className="font-semibold">{formatCurrency(s.closingBalance, s.currency)}</p>
+                </div>
+                <DeleteStatementButton statementId={s.id} iconOnly />
+              </CardContent>
+            </Card>
           ))}
         </div>
       )}

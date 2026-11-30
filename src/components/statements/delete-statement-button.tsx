@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
@@ -15,12 +15,21 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
-export function DeleteStatementButton({ statementId }: { statementId: string }) {
+export function DeleteStatementButton({
+  statementId,
+  iconOnly = false,
+}: {
+  statementId: string;
+  /** Compact icon-only trigger, for rows in a list rather than a page header. */
+  iconOnly?: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  async function handleDelete() {
+  async function handleDelete(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
     setDeleting(true);
     const res = await fetch(`/api/statements/${statementId}`, { method: "DELETE" });
     setDeleting(false);
@@ -30,13 +39,22 @@ export function DeleteStatementButton({ statementId }: { statementId: string }) 
     }
     toast.success("Statement deleted.");
     setOpen(false);
+    router.refresh();
     router.push("/statements");
   }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="outline" size="sm" />}>
-        <Trash2 className="size-4" /> Delete
+      <DialogTrigger
+        render={
+          <Button
+            variant="outline"
+            size={iconOnly ? "icon" : "sm"}
+            onClick={(e: MouseEvent) => e.stopPropagation()}
+          />
+        }
+      >
+        <Trash2 className="size-4" /> {iconOnly ? <span className="sr-only">Delete</span> : "Delete"}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
