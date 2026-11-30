@@ -1,15 +1,12 @@
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { listAllTransactionsForUser } from "@/lib/data/statements";
 import { TransactionHistoryTable } from "./transaction-table";
 import type { TransactionRow } from "./types";
 
 export default async function TransactionHistoryPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId } = await getCurrentUser();
 
-  const transactions = await listAllTransactionsForUser(data.user.id);
+  const transactions = await listAllTransactionsForUser(userId);
 
   const rows: TransactionRow[] = transactions.map((t) => ({
     id: t.id,

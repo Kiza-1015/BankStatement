@@ -27,7 +27,11 @@ export function getStatementWithDetails(userId: string, statementId: string) {
 export function listVerifiedStatementsWithInstallments(userId: string) {
   return prisma.statement.findMany({
     where: { userId, status: "VERIFIED" },
-    include: { installmentPlans: true },
+    include: {
+      installmentPlans: {
+        include: { payments: { orderBy: { paidDate: "desc" }, take: 1 } },
+      },
+    },
     orderBy: [{ statementDate: "desc" }, { createdAt: "desc" }],
   });
 }

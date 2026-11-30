@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { listStatements } from "@/lib/data/statements";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,11 +25,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default async function StatementsPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId } = await getCurrentUser();
 
-  const statements = await listStatements(data.user.id);
+  const statements = await listStatements(userId);
 
   return (
     <div className="space-y-6">

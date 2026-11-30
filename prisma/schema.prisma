@@ -14,14 +14,16 @@ datasource db {
 }
 
 model User {
-  id          String           @id
-  email       String           @unique
-  createdAt   DateTime         @default(now())
-  preference  UserPreference?
-  accounts    CreditCardAccount[]
-  statements  Statement[]
-  forecasts   MonthlyForecast[]
-  reports     AnalysisReport[]
+  id            String           @id
+  email         String           @unique
+  createdAt     DateTime         @default(now())
+  preference    UserPreference?
+  accounts      CreditCardAccount[]
+  statements    Statement[]
+  forecasts     MonthlyForecast[]
+  reports       AnalysisReport[]
+  bankLoans     BankLoan[]
+  fixedDeposits FixedDeposit[]
 }
 
 model UserPreference {
@@ -168,10 +170,23 @@ model InstallmentPlan {
   expectedCompletionDate DateTime?
   isManuallyEdited       Boolean      @default(false)
   transactions           Transaction[]
+  payments               InstallmentPayment[]
   createdAt              DateTime     @default(now())
   updatedAt              DateTime     @updatedAt
 
   @@index([statementId])
+}
+
+/** A manually logged "mark as paid" event for an installment plan, between statement uploads. */
+model InstallmentPayment {
+  id                String          @id @default(uuid())
+  installmentPlanId String
+  installmentPlan   InstallmentPlan @relation(fields: [installmentPlanId], references: [id], onDelete: Cascade)
+  amount            Decimal         @db.Decimal(14, 2)
+  paidDate          DateTime
+  createdAt         DateTime        @default(now())
+
+  @@index([installmentPlanId])
 }
 
 model MonthlyForecast {
@@ -194,6 +209,48 @@ model AnalysisReport {
   statementIds  String[] // statements included in this report
   resultJson    Json
   createdAt     DateTime @default(now())
+
+  @@index([userId])
+}
+
+enum LoanType {
+  PERSONAL
+  VEHICLE
+  PROPERTY
+  FD_BACKED
+  EDUCATION
+  BUSINESS
+  OTHER
+}
+
+model BankLoan {
+  id                 String    @id @default(uuid())
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankName           String
+  loanType           LoanType  @default(OTHER)
+  originalAmount     Decimal   @db.Decimal(14, 2)
+  remainingAmount    Decimal   @db.Decimal(14, 2)
+  monthlyInstallment Decimal   @db.Decimal(14, 2)
+  interestRate       Decimal?  @db.Decimal(5, 2) // annual %
+  startDate          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model FixedDeposit {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankName     String
+  amount       Decimal   @db.Decimal(14, 2)
+  interestRate Decimal   @db.Decimal(5, 2) // annual %
+  startDate    DateTime?
+  renewDate    DateTime
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@index([userId])
 }

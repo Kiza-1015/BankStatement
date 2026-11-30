@@ -1,6 +1,6 @@
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { getStatementWithDetails } from "@/lib/data/statements";
 import { computeMonthlySummary } from "@/lib/analysis/monthly-summary";
 import { summarizeInstallments } from "@/lib/analysis/installments";
@@ -14,11 +14,9 @@ import { AlertTriangle, Pencil } from "lucide-react";
 
 export default async function StatementDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId } = await getCurrentUser();
 
-  const statement = await getStatementWithDetails(data.user.id, id);
+  const statement = await getStatementWithDetails(userId, id);
   if (!statement) notFound();
 
   if (statement.status === "NEEDS_REVIEW") redirect(`/statements/${id}/review`);

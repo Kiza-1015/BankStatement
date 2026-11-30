@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { listVerifiedStatementsWithInstallments } from "@/lib/data/statements";
 import { dedupeActiveInstallments } from "@/lib/analysis/dedupe-installments";
 import { buildRecommendations, RECOMMENDATIONS_DISCLAIMER } from "@/lib/analysis/recommendations";
@@ -10,11 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Info, Lightbulb } from "lucide-react";
 
 export default async function PaymentPlannerPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId } = await getCurrentUser();
 
-  const statements = await listVerifiedStatementsWithInstallments(data.user.id);
+  const statements = await listVerifiedStatementsWithInstallments(userId);
   const currency = statements[0]?.currency ?? "LKR";
   const active = dedupeActiveInstallments(statements);
   const recommendations = buildRecommendations(active, currency, formatCurrency);

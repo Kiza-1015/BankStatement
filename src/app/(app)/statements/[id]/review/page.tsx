@@ -1,5 +1,5 @@
 import { redirect, notFound } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { getStatementWithDetails } from "@/lib/data/statements";
 import { ReviewForm } from "./review-form";
 import type { EditableInstallment, EditableSummary, EditableTransaction } from "./types";
@@ -10,11 +10,9 @@ function toDateInput(d: Date | null): string | null {
 
 export default async function ReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId } = await getCurrentUser();
 
-  const statement = await getStatementWithDetails(data.user.id, id);
+  const statement = await getStatementWithDetails(userId, id);
   if (!statement) notFound();
 
   if (statement.status === "VERIFIED") redirect(`/statements/${id}`);

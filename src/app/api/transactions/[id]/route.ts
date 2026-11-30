@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUserOrNull } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db/prisma";
 
 const PatchSchema = z.object({
@@ -12,9 +12,8 @@ const PatchSchema = z.object({
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) {
+  const user = await getCurrentUserOrNull();
+  if (!user) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
 
@@ -24,7 +23,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   const transaction = await prisma.transaction.findFirst({
-    where: { id, statement: { userId: authData.user.id } },
+    where: { id, statement: { userId: user.id } },
   });
   if (!transaction) {
     return NextResponse.json({ error: "Transaction not found." }, { status: 404 });

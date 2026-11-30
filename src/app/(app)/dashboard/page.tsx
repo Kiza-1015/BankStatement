@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { listStatements, listVerifiedStatementsWithInstallments, getLatestVerifiedStatement } from "@/lib/data/statements";
 import { dedupeActiveInstallments } from "@/lib/analysis/dedupe-installments";
 import { summarizeInstallments } from "@/lib/analysis/installments";
@@ -25,10 +24,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "de
 }
 
 export default async function DashboardPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
-  const userId = data.user.id;
+  const { id: userId } = await getCurrentUser();
 
   const [recentStatements, verifiedStatements, latestStatement] = await Promise.all([
     listStatements(userId),

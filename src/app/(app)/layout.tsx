@@ -1,24 +1,19 @@
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { ensureAppUser } from "@/lib/auth/ensure-user";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Separator } from "@/components/ui/separator";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-
-  if (!data.user) {
-    redirect("/login");
-  }
-
-  await ensureAppUser(data.user.id, data.user.email ?? "");
+  // Identity is already validated by middleware for this request, and the
+  // app user row is created at signup/login (src/app/login/actions.ts) and
+  // on the OAuth callback — re-checking both on every navigation was pure
+  // overhead.
+  const { email } = await getCurrentUser();
 
   return (
     <SidebarProvider>
-      <AppSidebar email={data.user.email ?? ""} />
+      <AppSidebar email={email} />
       <SidebarInset>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />

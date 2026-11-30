@@ -1,18 +1,16 @@
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { listVerifiedStatementsWithInstallments } from "@/lib/data/statements";
 import { dedupeActiveInstallments } from "@/lib/analysis/dedupe-installments";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
+import { MarkInstallmentPaidButton } from "@/components/installments/mark-paid-button";
 import { formatCurrency, sumDecimals } from "@/lib/money";
 
 export default async function InstallmentTrackerPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId } = await getCurrentUser();
 
-  const statements = await listVerifiedStatementsWithInstallments(data.user.id);
+  const statements = await listVerifiedStatementsWithInstallments(userId);
   const currency = statements[0]?.currency ?? "LKR";
   const active = dedupeActiveInstallments(statements);
 
@@ -93,15 +91,24 @@ export default async function InstallmentTrackerPage() {
                   <TableHead>Progress</TableHead>
                   <TableHead className="text-right">Remaining Liability</TableHead>
                   <TableHead className="text-right">Expected Completion</TableHead>
+                  <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {active.map(({ plan, bankName }) => {
                   const total = plan.totalPeriodMonths || plan.installmentsPaid + plan.installmentsRemaining;
                   const progress = total > 0 ? Math.min(100, Math.round((plan.installmentsPaid / total) * 100)) : 0;
+                  const lastPaid = plan.payments[0]?.paidDate ?? null;
                   return (
                     <TableRow key={plan.id}>
-                      <TableCell className="font-medium">{plan.merchant}</TableCell>
+                      <TableCell className="font-medium">
+                        {plan.merchant}
+                        {lastPaid ? (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            Last paid {lastPaid.toLocaleDateString("en-LK", { year: "numeric", month: "short", day: "numeric" })}
+                          </div>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="text-sm text-muted-foreground">{bankName ?? "—"}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatCurrency(plan.monthlyPayment, currency)}</TableCell>
                       <TableCell>
@@ -119,6 +126,13 @@ export default async function InstallmentTrackerPage() {
                         {plan.expectedCompletionDate
                           ? plan.expectedCompletionDate.toLocaleDateString("en-LK", { year: "numeric", month: "short" })
                           : "—"}
+                      </TableCell>
+                      <TableCell>
+                        <MarkInstallmentPaidButton
+                          installmentId={plan.id}
+                          merchant={plan.merchant}
+                          defaultAmount={plan.monthlyPayment.toString()}
+                        />
                       </TableCell>
                     </TableRow>
                   );

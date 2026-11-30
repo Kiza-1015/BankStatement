@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUserOrNull } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db/prisma";
 import { hashBuffers, uploadStatementPage } from "@/lib/storage";
 import { runExtractionPipeline, type SourceFile } from "@/lib/extraction/pipeline";
@@ -24,12 +24,11 @@ const ALLOWED_TYPES = new Set([
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export async function POST(request: Request) {
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) {
+  const user = await getCurrentUserOrNull();
+  if (!user) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
-  const userId = authData.user.id;
+  const userId = user.id;
 
   const formData = await request.formData();
   const files = formData.getAll("files").filter((f): f is File => f instanceof File);

@@ -1,4 +1,4 @@
-import type { TransactionCategory } from "@/generated/prisma";
+import type { LoanType, TransactionCategory } from "@/generated/prisma";
 
 export const DEFAULT_CURRENCY = "LKR";
 
@@ -33,5 +33,21 @@ export const NAV_ITEMS = [
   { href: "/forecast", label: "Payment Forecast", icon: "TrendingUp" },
   { href: "/compare", label: "Statement Comparison", icon: "GitCompare" },
   { href: "/planner", label: "Payment Planner", icon: "Wallet" },
+  { href: "/loans", label: "Loans & Deposits", icon: "Landmark" },
   { href: "/settings", label: "Settings", icon: "Settings" },
 ] as const;
+
+export const LOAN_TYPE_LABELS: Record<LoanType, string> = {
+  PERSONAL: "Personal Loan",
+  VEHICLE: "Vehicle Loan",
+  PROPERTY: "Property Loan",
+  FD_BACKED: "FD-Backed Loan",
+  EDUCATION: "Education Loan",
+  BUSINESS: "Business Loan",
+  OTHER: "Other",
+};
+
+export const LOAN_TYPE_OPTIONS = Object.entries(LOAN_TYPE_LABELS).map(([value, label]) => ({
+  value: value as LoanType,
+  label,
+}));

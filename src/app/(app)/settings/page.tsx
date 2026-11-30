@@ -1,15 +1,12 @@
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db/prisma";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { SettingsForm } from "./settings-form";
 
 export default async function SettingsPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId, email } = await getCurrentUser();
 
-  const preference = await prisma.userPreference.findUnique({ where: { userId: data.user.id } });
+  const preference = await prisma.userPreference.findUnique({ where: { userId } });
 
   return (
     <div className="max-w-xl space-y-6">
@@ -21,7 +18,7 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">Signed in as</p>
-          <p className="font-medium">{data.user.email}</p>
+          <p className="font-medium">{email}</p>
         </CardContent>
       </Card>
 

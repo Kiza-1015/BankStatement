@@ -1,13 +1,15 @@
-import type { InstallmentPlan, Statement } from "@/generated/prisma";
+import type { InstallmentPayment, InstallmentPlan, Statement } from "@/generated/prisma";
+
+export type PlanWithPayments = InstallmentPlan & { payments: InstallmentPayment[] };
 
 export interface ActiveInstallment {
-  plan: InstallmentPlan;
+  plan: PlanWithPayments;
   statementId: string;
   bankName: string | null;
   statementDate: Date | null;
 }
 
-type StatementWithPlans = Statement & { installmentPlans: InstallmentPlan[] };
+type StatementWithPlans = Statement & { installmentPlans: PlanWithPayments[] };
 
 /**
  * The same ongoing installment plan is re-printed on every statement until

@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { listAllTransactionsForUser } from "@/lib/data/statements";
 import { computeSpendingAnalysis } from "@/lib/analysis/spending";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,11 +7,9 @@ import { formatCurrency } from "@/lib/money";
 import { SpendingCharts } from "./spending-charts";
 
 export default async function SpendingAnalysisPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
+  const { id: userId } = await getCurrentUser();
 
-  const transactions = await listAllTransactionsForUser(data.user.id);
+  const transactions = await listAllTransactionsForUser(userId);
   const currency = transactions[0]?.statement.currency ?? "LKR";
 
   if (transactions.length === 0) {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentUserOrNull } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db/prisma";
 import { reconcileSummary } from "@/lib/extraction/reconcile";
 
@@ -56,13 +56,12 @@ const BodySchema = z.object({
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) {
+  const user = await getCurrentUserOrNull();
+  if (!user) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
 
-  const statement = await prisma.statement.findFirst({ where: { id, userId: authData.user.id } });
+  const statement = await prisma.statement.findFirst({ where: { id, userId: user.id } });
   if (!statement) {
     return NextResponse.json({ error: "Statement not found." }, { status: 404 });
   }

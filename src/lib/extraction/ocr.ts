@@ -1,5 +1,28 @@
-import { createCanvas, type Canvas } from "@napi-rs/canvas";
+import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import type { ExtractedPage } from "@/types/extraction";
+
+/**
+ * Above this, OCR time grows roughly with pixel count for little accuracy
+ * benefit — modern phone cameras easily produce 3000-4000px-wide photos,
+ * which is far more detail than tesseract needs to read printed statement
+ * text and was the main reason uploads felt slow.
+ */
+const MAX_OCR_DIMENSION = 2200;
+
+async function downscaleForOcr(buffer: Buffer): Promise<Buffer> {
+  const image = await loadImage(buffer);
+  const longestSide = Math.max(image.width, image.height);
+  if (longestSide <= MAX_OCR_DIMENSION) return buffer;
+
+  const scale = MAX_OCR_DIMENSION / longestSide;
+  const width = Math.round(image.width * scale);
+  const height = Math.round(image.height * scale);
+
+  const canvas = createCanvas(width, height);
+  const context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0, width, height);
+  return canvas.toBuffer("image/jpeg", 92);
+}
 
 // pdfjs-dist's legacy Node build works without a DOM. It normally loads its
 // worker by dynamically importing a relative "./pdf.worker.mjs" path, which
@@ -105,6 +128,7 @@ export async function extractPdfPages(buffer: Buffer, sourceFileIndex: number): 
 }
 
 export async function extractImagePage(buffer: Buffer, sourceFileIndex: number): Promise<ExtractedPage> {
-  const { text, confidence } = await ocrImageBuffer(buffer);
+  const resized = await downscaleForOcr(buffer);
+  const { text, confidence } = await ocrImageBuffer(resized);
   return { pageNumber: 1, sourceFileIndex, text, confidence, source: "ocr" };
 }
