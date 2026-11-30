@@ -6,9 +6,13 @@ const AMOUNT_TOKEN = String.raw`(-?[\d,]+\.\d{2})`;
 
 // Two leading dates (transaction + posting) are optional; most Sri Lankan
 // bank exports only print one. The amount and an optional CR/DR marker close
-// the line; everything between is the description.
+// the line; everything between is the description. A little non-numeric
+// noise is tolerated after that — photographed statements often have a pen
+// mark, arrow or smudge near the amount that OCR reads as stray characters;
+// as long as no further digits follow, it's safe to treat as noise rather
+// than a second amount.
 const LINE_RE = new RegExp(
-  String.raw`^\s*(?<d1>${DATE_TOKEN})\s+(?:(?<d2>${DATE_TOKEN})\s+)?(?<desc>.+?)\s+${AMOUNT_TOKEN}\s*(?<marker>CR|DR)?\s*$`,
+  String.raw`^\s*(?<d1>${DATE_TOKEN})\s+(?:(?<d2>${DATE_TOKEN})\s+)?(?<desc>.+?)\s+${AMOUNT_TOKEN}\s*(?<marker>CR|DR)?[^\d]{0,20}$`,
   "i",
 );
 
@@ -44,7 +48,7 @@ export function parseTransactionLines(fullText: string, fallbackYear: number): P
     if (!match || !match.groups) continue;
 
     const { d1, d2, desc, marker } = match.groups;
-    const amountMatch = line.match(new RegExp(`${AMOUNT_TOKEN}\\s*(CR|DR)?\\s*$`, "i"));
+    const amountMatch = line.match(new RegExp(`${AMOUNT_TOKEN}\\s*(CR|DR)?[^\\d]{0,20}$`, "i"));
     if (!amountMatch) continue;
 
     const amount = amountMatch[1].replace(/,/g, "").replace(/^-/, "");
