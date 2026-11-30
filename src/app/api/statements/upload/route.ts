@@ -1,0 +1,173 @@
+import { NextResponse } from "next/server";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { prisma } from "@/lib/db/prisma";
+import { hashBuffers, uploadStatementPage } from "@/lib/storage";
+import { runExtractionPipeline, type SourceFile } from "@/lib/extraction/pipeline";
+import { convertHeicToJpeg, isHeicFile } from "@/lib/extraction/heic";
+import { DEFAULT_CURRENCY } from "@/lib/constants";
+import type { TransactionCategory, TransactionDirection } from "@/generated/prisma";
+
+export const runtime = "nodejs";
+export const maxDuration = 120;
+
+// iOS Safari / the Files app frequently send HEIC photos with an empty or
+// generic ("application/octet-stream") MIME type, so these are validated by
+// filename extension too (see isHeicFile).
+const ALLOWED_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/heic",
+  "image/heif",
+  "application/pdf",
+]);
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
+export async function POST(request: Request) {
+  const supabase = await createSupabaseServerClient();
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData.user) {
+    return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+  }
+  const userId = authData.user.id;
+
+  const formData = await request.formData();
+  const files = formData.getAll("files").filter((f): f is File => f instanceof File);
+  const currency = String(formData.get("currency") || DEFAULT_CURRENCY);
+
+  if (files.length === 0) {
+    return NextResponse.json({ error: "No files were uploaded." }, { status: 400 });
+  }
+  for (const file of files) {
+    if (!ALLOWED_TYPES.has(file.type) && !isHeicFile(file.type, file.name)) {
+      return NextResponse.json({ error: `Unsupported file type: ${file.type || file.name}` }, { status: 400 });
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      return NextResponse.json({ error: `${file.name} is larger than 20MB.` }, { status: 400 });
+    }
+  }
+
+  const originalBuffers = await Promise.all(files.map(async (f) => Buffer.from(await f.arrayBuffer())));
+  const contentHash = hashBuffers(originalBuffers);
+
+  // Convert HEIC/HEIF (iPhone photos) to JPEG up front — nothing downstream
+  // (OCR, storage, preview) needs to know the format ever existed.
+  const buffers: Buffer[] = [];
+  const mimeTypes: string[] = [];
+  for (let i = 0; i < files.length; i++) {
+    if (isHeicFile(files[i].type, files[i].name)) {
+      buffers.push(await convertHeicToJpeg(originalBuffers[i]));
+      mimeTypes.push("image/jpeg");
+    } else {
+      buffers.push(originalBuffers[i]);
+      mimeTypes.push(files[i].type);
+    }
+  }
+
+  const duplicate = await prisma.statement.findFirst({
+    where: { userId, contentHash },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const statement = await prisma.statement.create({
+    data: {
+      userId,
+      currency,
+      status: "PROCESSING",
+      contentHash,
+      duplicateOfStatementId: duplicate?.id ?? null,
+    },
+  });
+
+  try {
+    const storagePaths: string[] = [];
+    for (let i = 0; i < buffers.length; i++) {
+      const path = await uploadStatementPage(userId, statement.id, i + 1, buffers[i], mimeTypes[i]);
+      storagePaths.push(path);
+    }
+
+    const sourceFiles: SourceFile[] = buffers.map((buffer, i) => ({
+      buffer,
+      mimeType: mimeTypes[i],
+    }));
+
+    const result = await runExtractionPipeline(sourceFiles, currency);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.statementPage.createMany({
+        data: result.pages.map((page) => ({
+          statementId: statement.id,
+          pageNumber: page.pageNumber,
+          storagePath: storagePaths[page.sourceFileIndex],
+          rawOcrText: page.text,
+          ocrConfidence: page.confidence,
+        })),
+      });
+
+      const createdPlans = await Promise.all(
+        result.installments.map((plan) =>
+          tx.installmentPlan.create({
+            data: {
+              statementId: statement.id,
+              merchant: plan.merchant,
+              description: plan.description,
+              originalAmount: plan.originalAmount,
+              totalPeriodMonths: plan.totalPeriodMonths ?? 0,
+              installmentsPaid: plan.installmentsPaid ?? 0,
+              installmentsRemaining: plan.installmentsRemaining ?? 0,
+              monthlyPayment: plan.monthlyPayment,
+              startDate: plan.startDate ? new Date(plan.startDate) : null,
+              expectedCompletionDate: plan.expectedCompletionDate ? new Date(plan.expectedCompletionDate) : null,
+            },
+          }),
+        ),
+      );
+
+      await tx.transaction.createMany({
+        data: result.transactions.map((t) => ({
+          statementId: statement.id,
+          transactionDate: t.transactionDate ? new Date(t.transactionDate) : null,
+          postingDate: t.postingDate ? new Date(t.postingDate) : null,
+          description: t.description,
+          merchant: t.merchant,
+          amount: t.amount,
+          direction: t.direction as TransactionDirection,
+          category: t.category as TransactionCategory,
+          type: t.type,
+          isLowConfidence: t.isLowConfidence,
+          rawText: t.rawText,
+          installmentPlanId: t.installmentIndex !== null ? createdPlans[t.installmentIndex].id : null,
+        })),
+      });
+
+      await tx.statement.update({
+        where: { id: statement.id },
+        data: {
+          bankNameRaw: result.summary.bankNameRaw,
+          statementDate: result.summary.statementDate ? new Date(result.summary.statementDate) : null,
+          statementPeriodStart: result.summary.statementPeriodStart ? new Date(result.summary.statementPeriodStart) : null,
+          statementPeriodEnd: result.summary.statementPeriodEnd ? new Date(result.summary.statementPeriodEnd) : null,
+          openingBalance: result.summary.openingBalance,
+          closingBalance: result.summary.closingBalance,
+          totalDebits: result.summary.totalDebits,
+          totalCredits: result.summary.totalCredits,
+          paymentsReceived: result.summary.paymentsReceived,
+          minimumPaymentDue: result.summary.minimumPaymentDue,
+          totalAmountPayable: result.summary.totalAmountPayable,
+          availableCreditLimit: result.summary.availableCreditLimit,
+          reconciles: result.reconciliation.reconciles,
+          reconciliationNote: result.reconciliation.note,
+          status: "NEEDS_REVIEW",
+        },
+      });
+    });
+  } catch (err) {
+    await prisma.statement.update({
+      where: { id: statement.id },
+      data: { status: "FAILED", processingError: err instanceof Error ? err.message : "Unknown processing error." },
+    });
+    return NextResponse.json({ statementId: statement.id, error: "Processing failed." }, { status: 500 });
+  }
+
+  return NextResponse.json({ statementId: statement.id });
+}

@@ -1,0 +1,199 @@
+// Prisma schema for the Credit Card Statement Analyzer.
+// `User.id` mirrors the Supabase `auth.users.id` (uuid) — Supabase Auth owns
+// credentials; this schema owns application data only.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id          String           @id
+  email       String           @unique
+  createdAt   DateTime         @default(now())
+  preference  UserPreference?
+  accounts    CreditCardAccount[]
+  statements  Statement[]
+  forecasts   MonthlyForecast[]
+  reports     AnalysisReport[]
+}
+
+model UserPreference {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currency  String   @default("LKR")
+  theme     String   @default("system")
+  updatedAt DateTime @updatedAt
+}
+
+model CreditCardAccount {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankName        String
+  accountNickname String?
+  lastFourDigits  String? // never store the full card number
+  cardNetwork     String?
+  creditLimit     Decimal? @db.Decimal(14, 2)
+  currency        String   @default("LKR")
+  createdAt       DateTime @default(now())
+  statements      Statement[]
+
+  @@index([userId])
+}
+
+enum StatementStatus {
+  UPLOADED
+  PROCESSING
+  NEEDS_REVIEW
+  VERIFIED
+  FAILED
+}
+
+model Statement {
+  id                      String            @id @default(uuid())
+  userId                  String
+  user                    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId               String?
+  account                 CreditCardAccount? @relation(fields: [accountId], references: [id])
+  bankNameRaw             String? // as read from the statement, before an account is linked
+  statementPeriodStart    DateTime?
+  statementPeriodEnd      DateTime?
+  statementDate           DateTime?
+  currency                String            @default("LKR")
+  status                  StatementStatus   @default(UPLOADED)
+  processingError         String?
+
+  openingBalance          Decimal?          @db.Decimal(14, 2)
+  closingBalance          Decimal?          @db.Decimal(14, 2)
+  totalDebits             Decimal?          @db.Decimal(14, 2)
+  totalCredits            Decimal?          @db.Decimal(14, 2)
+  paymentsReceived        Decimal?          @db.Decimal(14, 2)
+  minimumPaymentDue       Decimal?          @db.Decimal(14, 2)
+  totalAmountPayable      Decimal?          @db.Decimal(14, 2)
+  availableCreditLimit    Decimal?          @db.Decimal(14, 2)
+
+  reconciles              Boolean?
+  reconciliationNote      String?
+  contentHash             String? // for duplicate-upload detection
+  duplicateOfStatementId  String?
+
+  pages                   StatementPage[]
+  transactions            Transaction[]
+  installmentPlans        InstallmentPlan[]
+
+  createdAt               DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
+
+  @@index([userId])
+  @@index([accountId])
+  @@index([contentHash])
+}
+
+model StatementPage {
+  id             String    @id @default(uuid())
+  statementId    String
+  statement      Statement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  pageNumber     Int
+  storagePath    String // path in private Supabase Storage bucket
+  rawOcrText     String?   @db.Text
+  ocrConfidence  Float?
+  createdAt      DateTime  @default(now())
+
+  @@index([statementId])
+}
+
+enum TransactionDirection {
+  DEBIT
+  CREDIT
+}
+
+enum TransactionCategory {
+  SHOPPING
+  FOOD_AND_RESTAURANTS
+  FUEL_AND_TRANSPORT
+  EDUCATION
+  HEALTHCARE
+  ENTERTAINMENT
+  UTILITIES
+  INSTALLMENTS
+  BANK_FEES
+  PAYMENTS_AND_REFUNDS
+  OTHER
+}
+
+model Transaction {
+  id                String               @id @default(uuid())
+  statementId       String
+  statement         Statement            @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  transactionDate   DateTime?
+  postingDate       DateTime?
+  description       String
+  merchant          String?
+  amount            Decimal              @db.Decimal(14, 2)
+  direction         TransactionDirection
+  category          TransactionCategory  @default(OTHER)
+  type              String? // PURCHASE, FEE, PAYMENT, INSTALLMENT, REFUND, INTEREST...
+  installmentPlanId String?
+  installmentPlan   InstallmentPlan?     @relation(fields: [installmentPlanId], references: [id])
+  isLowConfidence   Boolean              @default(false)
+  isManuallyEdited  Boolean              @default(false)
+  rawText           String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([statementId])
+  @@index([installmentPlanId])
+}
+
+model InstallmentPlan {
+  id                     String       @id @default(uuid())
+  statementId            String
+  statement              Statement    @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  merchant               String
+  description            String?
+  originalAmount         Decimal?     @db.Decimal(14, 2)
+  totalPeriodMonths      Int
+  installmentsPaid       Int
+  installmentsRemaining  Int
+  monthlyPayment         Decimal      @db.Decimal(14, 2)
+  startDate              DateTime?
+  expectedCompletionDate DateTime?
+  isManuallyEdited       Boolean      @default(false)
+  transactions           Transaction[]
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  @@index([statementId])
+}
+
+model MonthlyForecast {
+  id                             String   @id @default(uuid())
+  userId                         String
+  user                           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  forecastMonth                  DateTime // first day of the forecasted month
+  expectedInstallmentCommitment  Decimal  @db.Decimal(14, 2)
+  installmentsEndingCount        Int      @default(0)
+  generatedAt                    DateTime @default(now())
+
+  @@index([userId, forecastMonth])
+}
+
+model AnalysisReport {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          String // SUMMARY, COMPARISON, FORECAST, SPENDING, RECOMMENDATIONS
+  statementIds  String[] // statements included in this report
+  resultJson    Json
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+}
