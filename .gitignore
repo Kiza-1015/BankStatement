@@ -45,5 +45,7 @@ next-env.d.ts
 # local Claude Code session state
 .claude/scheduled_tasks.lock
 
-# tesseract.js language model cache (downloaded at runtime)
+# tesseract.js language model cache (downloaded at runtime) — except the
+# copy we deliberately bundle with the app, see src/lib/extraction/tessdata
 *.traineddata
+!src/lib/extraction/tessdata/*.traineddata

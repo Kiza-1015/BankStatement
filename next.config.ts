@@ -8,6 +8,15 @@ const nextConfig: NextConfig = {
   // Keep native-addon packages out of the server bundle — their .node
   // binaries are resolved from node_modules at request time instead.
   serverExternalPackages: ["@napi-rs/canvas", "tesseract.js", "pdfjs-dist", "heic-convert", "libheif-js"],
+  // tesseract.js reads this file via a dynamically-constructed path
+  // (src/lib/extraction/ocr.ts), which Next's automatic file tracing can't
+  // detect — without this, the file is silently left out of the deployed
+  // function, and tesseract falls back to downloading it from a CDN on
+  // every cold start instead (slow, and a real failure point on Vercel's
+  // per-invocation-fresh filesystem).
+  outputFileTracingIncludes: {
+    "/**": ["./src/lib/extraction/tessdata/**"],
+  },
   experimental: {
     // Default is 10mb: a phone photo of a statement, or several pages,
     // easily exceeds that and the request gets silently truncated

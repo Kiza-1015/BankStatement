@@ -1,5 +1,13 @@
+import path from "path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import type { ExtractedPage } from "@/types/extraction";
+
+// Bundled alongside the app (see next.config.ts's outputFileTracingIncludes)
+// so tesseract.js never needs to download its language model over the
+// network — on Vercel every cold invocation gets a fresh, empty /tmp, so
+// relying on a runtime download there is slow at best and a hard failure
+// point at worst.
+const TESSDATA_PATH = path.join(process.cwd(), "src/lib/extraction/tessdata");
 
 /**
  * Above this, OCR time grows roughly with pixel count for little accuracy
@@ -63,10 +71,15 @@ class NodeCanvasFactory {
 
 async function ocrImageBuffer(buffer: Buffer): Promise<{ text: string; confidence: number }> {
   const { createWorker } = await import("tesseract.js");
-  // The current working directory is read-only on serverless platforms
-  // (e.g. Vercel allows writes only under /tmp) — tesseract.js otherwise
-  // tries to cache its downloaded language model next to the project files.
-  const worker = await createWorker("eng", undefined, { cachePath: "/tmp" });
+  // cachePath: the working directory is read-only on serverless platforms
+  // (e.g. Vercel allows writes only under /tmp).
+  // langPath + gzip: read the bundled language file straight off disk
+  // instead of fetching it — see TESSDATA_PATH above.
+  const worker = await createWorker("eng", undefined, {
+    cachePath: "/tmp",
+    langPath: TESSDATA_PATH,
+    gzip: false,
+  });
   try {
     const { data } = await worker.recognize(buffer);
     return { text: data.text, confidence: data.confidence };
