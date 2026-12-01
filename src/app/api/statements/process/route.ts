@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserOrNull } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db/prisma";
-import { hashBuffers, uploadStatementPage } from "@/lib/storage";
+import { deleteRawUploads, downloadStatementFile, hashBuffers, uploadStatementPage } from "@/lib/storage";
 import { runExtractionPipeline, type SourceFile } from "@/lib/extraction/pipeline";
 import { convertHeicToJpeg, isHeicFile } from "@/lib/extraction/heic";
 import { DEFAULT_CURRENCY } from "@/lib/constants";
@@ -10,22 +10,16 @@ import type { TransactionCategory, TransactionDirection } from "@/generated/pris
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-// iOS Safari / the Files app frequently send HEIC photos with an empty or
-// generic ("application/octet-stream") MIME type, so these are validated by
-// filename extension too (see isHeicFile).
-const ALLOWED_TYPES = new Set([
-  "image/jpeg",
-  "image/jpg",
-  "image/png",
-  "image/heic",
-  "image/heif",
-  "application/pdf",
-]);
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
+interface UploadedFile {
+  index: number;
+  path: string;
+  type: string;
+  name: string;
+}
 
 export async function POST(request: Request) {
   const t0 = Date.now();
-  const mark = (label: string) => console.log(`[upload] ${label} at +${Date.now() - t0}ms`);
+  const mark = (label: string) => console.log(`[process] ${label} at +${Date.now() - t0}ms`);
 
   const user = await getCurrentUserOrNull();
   if (!user) {
@@ -34,29 +28,26 @@ export async function POST(request: Request) {
   const userId = user.id;
   mark("authenticated");
 
-  const formData = await request.formData();
-  mark("formData parsed");
-  const files = formData.getAll("files").filter((f): f is File => f instanceof File);
-  const currency = String(formData.get("currency") || DEFAULT_CURRENCY);
+  const body = await request.json().catch(() => null);
+  const uploadId = typeof body?.uploadId === "string" ? body.uploadId : null;
+  const currency = String(body?.currency || DEFAULT_CURRENCY);
+  const files = Array.isArray(body?.files) ? (body.files as UploadedFile[]) : [];
 
-  if (files.length === 0) {
-    return NextResponse.json({ error: "No files were uploaded." }, { status: 400 });
+  if (!uploadId || files.length === 0) {
+    return NextResponse.json({ error: "Missing uploaded files." }, { status: 400 });
   }
-  for (const file of files) {
-    if (!ALLOWED_TYPES.has(file.type) && !isHeicFile(file.type, file.name)) {
-      return NextResponse.json({ error: `Unsupported file type: ${file.type || file.name}` }, { status: 400 });
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      return NextResponse.json({ error: `${file.name} is larger than 20MB.` }, { status: 400 });
-    }
-  }
+  mark("request parsed");
 
-  const originalBuffers = await Promise.all(files.map(async (f) => Buffer.from(await f.arrayBuffer())));
+  // Every uploaded file already landed in Storage directly from the
+  // browser (see /api/statements/begin-upload) — this request is tiny JSON
+  // with no risk of hitting Vercel's hard request-body size limit.
+  const originalBuffers = await Promise.all(
+    files.sort((a, b) => a.index - b.index).map((f) => downloadStatementFile(f.path)),
+  );
+  mark("raw files downloaded from storage");
+
   const contentHash = hashBuffers(originalBuffers);
-  mark("buffers read + hashed");
 
-  // Convert HEIC/HEIF (iPhone photos) to JPEG up front — nothing downstream
-  // (OCR, storage, preview) needs to know the format ever existed.
   const buffers: Buffer[] = [];
   const mimeTypes: string[] = [];
   for (let i = 0; i < files.length; i++) {
@@ -68,7 +59,6 @@ export async function POST(request: Request) {
       mimeTypes.push(files[i].type);
     }
   }
-
   mark("HEIC conversion done");
 
   const duplicate = await prisma.statement.findFirst({
@@ -91,10 +81,8 @@ export async function POST(request: Request) {
   // A crash inside tesseract.js's worker thread can be an uncaught
   // exception at the process level, which skips the try/catch below
   // entirely and leaves the request hanging until Vercel's gateway times
-  // out (looks like a plain timeout from the browser, with nothing in our
-  // own error handling to explain it). Best-effort record it to this
-  // statement row — reading Postgres directly is far more reliable than
-  // streaming Vercel's runtime logs.
+  // out. Best-effort record it to this statement row — reading Postgres
+  // directly is far more reliable than streaming Vercel's runtime logs.
   const crashHandler = (err: unknown) => {
     const message = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
     prisma.statement
@@ -110,7 +98,7 @@ export async function POST(request: Request) {
       const path = await uploadStatementPage(userId, statement.id, i + 1, buffers[i], mimeTypes[i]);
       storagePaths.push(path);
     }
-    mark("files uploaded to storage");
+    mark("final pages uploaded to storage");
 
     const sourceFiles: SourceFile[] = buffers.map((buffer, i) => ({
       buffer,
@@ -189,8 +177,10 @@ export async function POST(request: Request) {
       });
     });
     mark("db transaction done");
+
+    await deleteRawUploads(userId, uploadId).catch(() => undefined);
   } catch (err) {
-    console.error("[upload] failed:", err);
+    console.error("[process] failed:", err);
     const detail =
       err instanceof Error
         ? `${err.name}: ${err.message}\n${err.stack ?? ""}`

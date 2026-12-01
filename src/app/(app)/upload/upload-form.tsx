@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SUPPORTED_CURRENCIES, DEFAULT_CURRENCY } from "@/lib/constants";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const ACCEPTED = ".jpg,.jpeg,.png,.heic,.heif,.pdf";
 
@@ -36,21 +37,57 @@ export function UploadForm() {
     }
     setIsSubmitting(true);
     try {
-      const formData = new FormData();
-      files.forEach((f) => formData.append("files", f));
-      formData.append("currency", currency);
+      // Files go straight from the browser to Supabase Storage via a
+      // signed URL — Vercel's serverless functions have a hard ~4.5MB
+      // request body limit, and a phone photo easily exceeds that, so the
+      // bytes never pass through our own server at all.
+      const beginRes = await fetch("/api/statements/begin-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          files: files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+        }),
+      });
+      const beginJson = await beginRes.json();
+      if (!beginRes.ok) {
+        toast.error(beginJson.error ?? "Upload failed.");
+        return;
+      }
 
-      const res = await fetch("/api/statements/upload", { method: "POST", body: formData });
-      const json = await res.json();
+      const supabase = createSupabaseBrowserClient();
+      const { uploadId, bucket, uploads } = beginJson as {
+        uploadId: string;
+        bucket: string;
+        uploads: { index: number; path: string; token: string; type: string; name: string }[];
+      };
 
-      if (!res.ok) {
-        toast.error(json.error ?? "Upload failed.");
-        if (json.statementId) router.push(`/statements/${json.statementId}`);
+      await Promise.all(
+        uploads.map((u) =>
+          supabase.storage.from(bucket).uploadToSignedUrl(u.path, u.token, files[u.index], {
+            contentType: files[u.index].type,
+          }),
+        ),
+      );
+
+      const processRes = await fetch("/api/statements/process", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          uploadId,
+          currency,
+          files: uploads.map((u) => ({ index: u.index, path: u.path, type: u.type, name: u.name })),
+        }),
+      });
+      const processJson = await processRes.json();
+
+      if (!processRes.ok) {
+        toast.error(processJson.error ?? "Upload failed.");
+        if (processJson.statementId) router.push(`/statements/${processJson.statementId}`);
         return;
       }
 
       toast.success("Statement processed. Please verify the extracted details.");
-      router.push(`/statements/${json.statementId}/review`);
+      router.push(`/statements/${processJson.statementId}/review`);
     } catch {
       toast.error("Something went wrong while uploading.");
     } finally {
