@@ -24,13 +24,18 @@ const ALLOWED_TYPES = new Set([
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export async function POST(request: Request) {
+  const t0 = Date.now();
+  const mark = (label: string) => console.log(`[upload] ${label} at +${Date.now() - t0}ms`);
+
   const user = await getCurrentUserOrNull();
   if (!user) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
   const userId = user.id;
+  mark("authenticated");
 
   const formData = await request.formData();
+  mark("formData parsed");
   const files = formData.getAll("files").filter((f): f is File => f instanceof File);
   const currency = String(formData.get("currency") || DEFAULT_CURRENCY);
 
@@ -48,6 +53,7 @@ export async function POST(request: Request) {
 
   const originalBuffers = await Promise.all(files.map(async (f) => Buffer.from(await f.arrayBuffer())));
   const contentHash = hashBuffers(originalBuffers);
+  mark("buffers read + hashed");
 
   // Convert HEIC/HEIF (iPhone photos) to JPEG up front — nothing downstream
   // (OCR, storage, preview) needs to know the format ever existed.
@@ -63,10 +69,13 @@ export async function POST(request: Request) {
     }
   }
 
+  mark("HEIC conversion done");
+
   const duplicate = await prisma.statement.findFirst({
     where: { userId, contentHash },
     orderBy: { createdAt: "desc" },
   });
+  mark("duplicate check done");
 
   const statement = await prisma.statement.create({
     data: {
@@ -77,6 +86,7 @@ export async function POST(request: Request) {
       duplicateOfStatementId: duplicate?.id ?? null,
     },
   });
+  mark("statement row created");
 
   try {
     const storagePaths: string[] = [];
@@ -84,6 +94,7 @@ export async function POST(request: Request) {
       const path = await uploadStatementPage(userId, statement.id, i + 1, buffers[i], mimeTypes[i]);
       storagePaths.push(path);
     }
+    mark("files uploaded to storage");
 
     const sourceFiles: SourceFile[] = buffers.map((buffer, i) => ({
       buffer,
@@ -91,6 +102,7 @@ export async function POST(request: Request) {
     }));
 
     const result = await runExtractionPipeline(sourceFiles, currency);
+    mark("extraction pipeline done");
 
     await prisma.$transaction(async (tx) => {
       await tx.statementPage.createMany({
@@ -160,7 +172,9 @@ export async function POST(request: Request) {
         },
       });
     });
+    mark("db transaction done");
   } catch (err) {
+    console.error("[upload] failed:", err);
     await prisma.statement.update({
       where: { id: statement.id },
       data: { status: "FAILED", processingError: err instanceof Error ? err.message : "Unknown processing error." },
@@ -168,5 +182,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ statementId: statement.id, error: "Processing failed." }, { status: 500 });
   }
 
+  mark("responding");
   return NextResponse.json({ statementId: statement.id });
 }
