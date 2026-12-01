@@ -21,9 +21,22 @@ const nextConfig: NextConfig = {
     // file, which crashes the whole function at runtime with "Cannot find
     // module '..'" the moment OCR starts (not a timeout — the process dies
     // immediately and Vercel's gateway reports it as one once the
-    // invocation never responds). Forcing the whole package in sidesteps
-    // the tracer's static analysis gap entirely.
-    "/**": ["./src/lib/extraction/tessdata/**", "./node_modules/tesseract.js/**", "./node_modules/tesseract.js-core/**"],
+    // invocation never responds). Forcing the whole package — and every one
+    // of its own direct dependencies, which the tracer has the exact same
+    // blind spot for — in sidesteps the tracer's static analysis gap
+    // entirely, rather than fixing these one crash at a time.
+    "/**": [
+      "./src/lib/extraction/tessdata/**",
+      "./node_modules/tesseract.js/**",
+      "./node_modules/tesseract.js-core/**",
+      "./node_modules/bmp-js/**",
+      "./node_modules/idb-keyval/**",
+      "./node_modules/is-url/**",
+      "./node_modules/node-fetch/**",
+      "./node_modules/regenerator-runtime/**",
+      "./node_modules/wasm-feature-detect/**",
+      "./node_modules/zlibjs/**",
+    ],
   },
   experimental: {
     // Default is 10mb: a phone photo of a statement, or several pages,
