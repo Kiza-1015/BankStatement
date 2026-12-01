@@ -191,9 +191,19 @@ export async function POST(request: Request) {
     mark("db transaction done");
   } catch (err) {
     console.error("[upload] failed:", err);
+    const detail =
+      err instanceof Error
+        ? `${err.name}: ${err.message}\n${err.stack ?? ""}`
+        : (() => {
+            try {
+              return JSON.stringify(err);
+            } catch {
+              return String(err);
+            }
+          })();
     await prisma.statement.update({
       where: { id: statement.id },
-      data: { status: "FAILED", processingError: err instanceof Error ? err.message : "Unknown processing error." },
+      data: { status: "FAILED", processingError: detail },
     });
     return NextResponse.json({ statementId: statement.id, error: "Processing failed." }, { status: 500 });
   } finally {
