@@ -1,4 +1,5 @@
 import path from "path";
+import fs from "fs";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import type { ExtractedPage } from "@/types/extraction";
 
@@ -70,7 +71,10 @@ class NodeCanvasFactory {
 }
 
 async function ocrImageBuffer(buffer: Buffer): Promise<{ text: string; confidence: number }> {
+  const tessdataFile = path.join(TESSDATA_PATH, "eng.traineddata");
+  console.log(`[ocr] cwd=${process.cwd()} tessdataFile=${tessdataFile} exists=${fs.existsSync(tessdataFile)}`);
   const { createWorker } = await import("tesseract.js");
+  console.log("[ocr] tesseract.js imported, creating worker...");
   // cachePath: the working directory is read-only on serverless platforms
   // (e.g. Vercel allows writes only under /tmp).
   // langPath + gzip: read the bundled language file straight off disk
@@ -79,9 +83,12 @@ async function ocrImageBuffer(buffer: Buffer): Promise<{ text: string; confidenc
     cachePath: "/tmp",
     langPath: TESSDATA_PATH,
     gzip: false,
+    logger: (m) => console.log("[ocr worker]", JSON.stringify(m)),
   });
+  console.log("[ocr] worker created, recognizing...");
   try {
     const { data } = await worker.recognize(buffer);
+    console.log("[ocr] recognize done");
     return { text: data.text, confidence: data.confidence };
   } finally {
     await worker.terminate();
@@ -141,7 +148,9 @@ export async function extractPdfPages(buffer: Buffer, sourceFileIndex: number): 
 }
 
 export async function extractImagePage(buffer: Buffer, sourceFileIndex: number): Promise<ExtractedPage> {
+  console.log("[ocr] extractImagePage: downscaling...");
   const resized = await downscaleForOcr(buffer);
+  console.log("[ocr] extractImagePage: downscaled, size=", resized.length);
   const { text, confidence } = await ocrImageBuffer(resized);
   return { pageNumber: 1, sourceFileIndex, text, confidence, source: "ocr" };
 }
