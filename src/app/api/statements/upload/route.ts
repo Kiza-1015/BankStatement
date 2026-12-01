@@ -88,6 +88,22 @@ export async function POST(request: Request) {
   });
   mark("statement row created");
 
+  // A crash inside tesseract.js's worker thread can be an uncaught
+  // exception at the process level, which skips the try/catch below
+  // entirely and leaves the request hanging until Vercel's gateway times
+  // out (looks like a plain timeout from the browser, with nothing in our
+  // own error handling to explain it). Best-effort record it to this
+  // statement row — reading Postgres directly is far more reliable than
+  // streaming Vercel's runtime logs.
+  const crashHandler = (err: unknown) => {
+    const message = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
+    prisma.statement
+      .update({ where: { id: statement.id }, data: { status: "FAILED", processingError: `CRASH: ${message}` } })
+      .catch(() => undefined);
+  };
+  process.once("uncaughtException", crashHandler);
+  process.once("unhandledRejection", crashHandler);
+
   try {
     const storagePaths: string[] = [];
     for (let i = 0; i < buffers.length; i++) {
@@ -180,6 +196,9 @@ export async function POST(request: Request) {
       data: { status: "FAILED", processingError: err instanceof Error ? err.message : "Unknown processing error." },
     });
     return NextResponse.json({ statementId: statement.id, error: "Processing failed." }, { status: 500 });
+  } finally {
+    process.removeListener("uncaughtException", crashHandler);
+    process.removeListener("unhandledRejection", crashHandler);
   }
 
   mark("responding");
