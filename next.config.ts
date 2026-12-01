@@ -15,7 +15,15 @@ const nextConfig: NextConfig = {
   // every cold start instead (slow, and a real failure point on Vercel's
   // per-invocation-fresh filesystem).
   outputFileTracingIncludes: {
-    "/**": ["./src/lib/extraction/tessdata/**"],
+    // tesseract.js's worker-thread script does `require('..')` to reach a
+    // sibling file (src/worker-script/index.js) — Next's static tracer
+    // doesn't recognize that as a reachable import and silently drops the
+    // file, which crashes the whole function at runtime with "Cannot find
+    // module '..'" the moment OCR starts (not a timeout — the process dies
+    // immediately and Vercel's gateway reports it as one once the
+    // invocation never responds). Forcing the whole package in sidesteps
+    // the tracer's static analysis gap entirely.
+    "/**": ["./src/lib/extraction/tessdata/**", "./node_modules/tesseract.js/**", "./node_modules/tesseract.js-core/**"],
   },
   experimental: {
     // Default is 10mb: a phone photo of a statement, or several pages,
