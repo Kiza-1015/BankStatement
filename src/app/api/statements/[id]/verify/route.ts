@@ -4,6 +4,15 @@ import { getCurrentUserOrNull } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db/prisma";
 import { reconcileSummary } from "@/lib/extraction/reconcile";
 
+// A statement with many rows does one sequential Prisma query per
+// transaction/installment inside the transaction below (dozens of network
+// round trips to the database) — on a real statement this routinely took
+// several seconds locally, and easily exceeds Vercel's default serverless
+// function timeout in production, which fails the save with no useful
+// error on the client (it just sees the request die mid-flight).
+export const runtime = "nodejs";
+export const maxDuration = 120;
+
 const decimalString = z.union([z.string(), z.null()]);
 
 const SummarySchema = z.object({
@@ -141,7 +150,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         await tx.installmentPlan.update({ where: { id: p.id }, data });
       }
     }
-  });
+  }, { timeout: 60_000 });
+  // (Prisma's default transaction timeout is 5s — too short once a statement
+  // has enough rows that the sequential creates/updates above add up.)
 
   return NextResponse.json({ ok: true });
 }

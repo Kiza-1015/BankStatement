@@ -175,7 +175,7 @@ export async function POST(request: Request) {
           status: "NEEDS_REVIEW",
         },
       });
-    });
+    }, { timeout: 60_000 }); // Prisma's default transaction timeout is 5s.
     mark("db transaction done");
 
     await deleteRawUploads(userId, uploadId).catch(() => undefined);
